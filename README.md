@@ -8,7 +8,7 @@ res status                              # what exists, and what answers right no
 res cp ./report.pdf my-laptop:Downloads/
 res put results.csv                     # -> gs://<shared bucket>/<project>/<date>/results.csv
 res run my-desktop -- uname -a
-res vm create crunch --ttl 2h           # a VM that deletes itself in 2 hours
+res vm create crunch --ttl 2h           # a VM from your only pool, deleting itself in 2 hours
 ```
 
 It does not reimplement ssh, scp or gcloud. It is a router over them: a registry, one naming scheme, safety checks (no silent overwrites, hash verification, a fast failure for a sleeping machine, VM cost limits) and a stable interface that is easy for an agent to use correctly.
@@ -83,7 +83,7 @@ Each can carry what it can do (`cpus`, `memory_gb`, `disk_gb`, `gpu`), so work c
 Hosts get a TCP check on their ssh port first. A laptop that is asleep produces an error in about three seconds that points at `res put`, instead of an ssh timeout. Put the file in the shared bucket and fetch it when the machine is back.
 
 ### VMs are short-lived and cost-limited
-`res vm create` requires `--ttl`, capped by `vm.max_ttl`. The VM carries `--max-run-duration` and `--instance-termination-action=DELETE`, so it deletes itself even if everyone forgets it. It is labelled `created-by=res`, spot by default, and GPUs are refused until `allow_gpu = true` is set in your config. `res vm rm` only deletes VMs res created.
+`res vm create` takes a pool from your config (`--pool`, optional when you define just one) and requires `--ttl`, capped by that pool's `max_ttl`. A pool says what may exist: `max` VMs of one machine type, disk, spot setting and optional GPU, so the config describes kinds of VMs rather than instances (see `examples/config.toml`). `create` refuses when the pool already has `max` VMs; self-deleted and preempted VMs free their slot. The VM carries `--max-run-duration` and `--instance-termination-action=DELETE`, so it deletes itself even if everyone forgets it. It is labelled `created-by=res`, and GPUs exist only in pools you give a `gpu`. `res vm rm` only deletes VMs res created.
 
 ## Commands
 
@@ -113,7 +113,7 @@ Stdout is data, diagnostics go to stderr, and exit codes are meaningful. Command
 - `res` runs `ssh`, `scp` and `gcloud` as you. An agent with `res` can read and write anything you can reach on every registered resource. Register only resources you are willing to give to it.
 - A registry entry is trusted: its `address`, `user` and `instance` end up on command lines. Only add entries you have read.
 - Files in a shared bucket are readable by everyone with access to that bucket. Never `res put` secrets.
-- VMs cost money. The ttl cap, spot default and the GPU switch limit the damage, but a cap you set too high is still money.
+- VMs cost money. The pool sizes, ttl caps, spot default and the GPU pools limit the damage, but a pool you size too large is still money.
 - `res` does not authenticate anything itself; it relies on your ssh keys and gcloud login.
 
 Provided as is, without warranty. See LICENSE.

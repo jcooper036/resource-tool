@@ -26,6 +26,7 @@ case "$name" in
       "storage ls"*)
         if [ -n "$SHIM_GS_EXISTS" ]; then echo "$*"; exit 0; fi
         echo "ERROR: One or more URLs matched no objects." >&2; exit 1 ;;
+      "compute instances list"*) echo "${SHIM_LIST:-[]}"; exit 0 ;;
       "compute instances describe"*)
         if [ -n "$SHIM_DESCRIBE" ]; then echo "$SHIM_DESCRIBE"; exit 0; fi
         echo "ERROR: The resource was not found" >&2; exit 1 ;;

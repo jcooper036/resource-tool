@@ -178,16 +178,10 @@ pub enum VmAction {
 pub struct VmCreateArgs {
     #[arg(help = "Resource name; the instance is res-<name>")]
     pub name: String,
-    #[arg(long, help = "Lifetime before the VM deletes itself, such as 2h (required; capped by config vm.max_ttl)")]
+    #[arg(long, help = "Pool to create the VM in (optional when exactly one pool is defined)")]
+    pub pool: Option<String>,
+    #[arg(long, help = "Lifetime before the VM deletes itself, such as 2h (required; capped by the pool's max_ttl)")]
     pub ttl: String,
-    #[arg(long, help = "Machine type (default from config)")]
-    pub machine_type: Option<String>,
-    #[arg(long, help = "Boot disk size in GB (default from config)")]
-    pub disk_gb: Option<u32>,
-    #[arg(long, value_name = "TYPE:COUNT", help = "Attach GPUs, e.g. nvidia-tesla-t4:1 (refused unless config vm.allow_gpu)")]
-    pub gpu: Option<String>,
-    #[arg(long, help = "Use a standard (non-preemptible) VM")]
-    pub no_spot: bool,
     #[arg(long, help = "Print the command instead of running it")]
     pub dry_run: bool,
 }

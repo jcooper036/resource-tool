@@ -4,7 +4,7 @@ use serde_json::Value;
 
 use crate::cli::{JsonArgs, VmCreateArgs, VmRmArgs};
 use crate::commands::{Ctx, print_json};
-use crate::config::parse_duration;
+use crate::config::{PoolConfig, parse_duration};
 use crate::exec::{Cmd, stderr_text, stdout_text};
 use crate::probe::vm_describe;
 use crate::spec::{self, Kind, Resource};
@@ -32,18 +32,43 @@ fn valid_vm_name(name: &str) -> bool {
         && !name.ends_with('-')
 }
 
+/// Every VM res created in the project, whichever machine created it. Self-deleted and preempted
+/// VMs are gone from this list, so they stop counting against their pool.
+fn created_instances(project: &str) -> Result<Vec<Value>> {
+    let out = Cmd::new("gcloud")
+        .args(["compute", "instances", "list", "--project", project])
+        .args(["--filter=labels.created-by=res", "--format=json"])
+        .output()?;
+    if !out.status.success() {
+        bail!("vm list failed: {}", stderr_text(&out));
+    }
+    Ok(serde_json::from_slice(&out.stdout)?)
+}
+
+fn in_pool(instances: &[Value], pool: &str) -> usize {
+    instances.iter().filter(|vm| vm["labels"]["res-pool"].as_str() == Some(pool)).count()
+}
+
 /// The create command, with every guardrail applied. Pure so it can be inspected with `--dry-run`.
-fn create_cmd(ctx: &Ctx, args: &VmCreateArgs, project: &str, zone: &str) -> Result<Cmd> {
+fn create_cmd(
+    ctx: &Ctx,
+    args: &VmCreateArgs,
+    pool_name: &str,
+    pool: &PoolConfig,
+    project: &str,
+    zone: &str,
+) -> Result<Cmd> {
     let vm = &ctx.config.vm;
     let ttl = parse_duration(&args.ttl)?;
-    let max = parse_duration(&vm.max_ttl)?;
+    let max = parse_duration(&pool.max_ttl)?;
     if ttl == 0 || ttl > max {
-        bail!("--ttl {} is outside 1s..{} (config vm.max_ttl)", args.ttl, vm.max_ttl);
+        bail!("--ttl {} is outside 1s..{} (max_ttl of pool '{pool_name}')", args.ttl, pool.max_ttl);
     }
     let instance = format!("{PREFIX}{}", args.name);
     let mut labels = vec![
         "created-by=res".to_string(),
         format!("res-name={}", args.name),
+        format!("res-pool={pool_name}"),
         format!("ttl={}", label_value(&args.ttl)),
     ];
     if let Some(owner) = &vm.owner {
@@ -58,17 +83,17 @@ fn create_cmd(ctx: &Ctx, args: &VmCreateArgs, project: &str, zone: &str) -> Resu
         project.to_string(),
         "--zone".to_string(),
         zone.to_string(),
-        format!("--machine-type={}", args.machine_type.as_deref().unwrap_or(&vm.machine_type)),
+        format!("--machine-type={}", pool.machine_type),
         format!("--image-family={}", vm.image_family),
         format!("--image-project={}", vm.image_project),
-        format!("--boot-disk-size={}GB", args.disk_gb.unwrap_or(vm.disk_gb)),
+        format!("--boot-disk-size={}GB", pool.disk_gb),
         format!("--labels={}", labels.join(",")),
         // The VM deletes itself even if nobody remembers it.
         format!("--max-run-duration={ttl}s"),
         "--instance-termination-action=DELETE".to_string(),
         "--format=json".to_string(),
     ]);
-    if vm.spot && !args.no_spot {
+    if pool.spot {
         cmd = cmd.arg("--provisioning-model=SPOT");
     }
     if let Some(account) = &vm.service_account {
@@ -83,17 +108,11 @@ fn create_cmd(ctx: &Ctx, args: &VmCreateArgs, project: &str, zone: &str) -> Resu
     if vm.iap {
         cmd = cmd.arg("--no-address");
     }
-    if let Some(gpu) = &args.gpu {
-        if !vm.allow_gpu {
-            bail!(
-                "GPUs cost real money. Ask the user first; they enable it with `allow_gpu = true` under [vm] in {}",
-                ctx.home.config_path().display()
-            );
-        }
+    if let Some(gpu) = &pool.gpu {
         let (kind, count) = gpu
             .split_once(':')
             .filter(|(k, c)| !k.is_empty() && c.parse::<u32>().is_ok_and(|n| n > 0))
-            .context("--gpu must look like nvidia-tesla-t4:1")?;
+            .with_context(|| format!("gpu of pool '{pool_name}' must look like nvidia-tesla-t4:1"))?;
         cmd = cmd.args([
             format!("--accelerator=type={kind},count={count}"),
             "--maintenance-policy=TERMINATE".to_string(),
@@ -105,16 +124,24 @@ fn create_cmd(ctx: &Ctx, args: &VmCreateArgs, project: &str, zone: &str) -> Resu
 pub fn create(ctx: &Ctx, args: VmCreateArgs) -> Result<()> {
     let project = require(&ctx.config.vm.project, "project", ctx)?;
     let zone = require(&ctx.config.vm.zone, "zone", ctx)?;
+    let (pool_name, pool) = ctx.config.pool(args.pool.as_deref(), &ctx.home.config_path())?;
     if !valid_vm_name(&args.name) {
         bail!("vm name '{}' must be lowercase letters, digits and '-', starting with a letter", args.name);
     }
     if ctx.resources.iter().any(|r| r.name == args.name) {
         bail!("a resource named '{}' already exists", args.name);
     }
-    let cmd = create_cmd(ctx, &args, project, zone)?;
+    let cmd = create_cmd(ctx, &args, pool_name, pool, project, zone)?;
     if args.dry_run {
         println!("{}", cmd.display());
         return Ok(());
+    }
+    let used = in_pool(&created_instances(project)?, pool_name);
+    if used >= pool.max as usize {
+        bail!(
+            "pool '{pool_name}' is full ({used}/{}); free a slot with `res vm rm <name>` or wait for one to expire (`res vm ls`)",
+            pool.max
+        );
     }
     let ttl = parse_duration(&args.ttl)?;
     let out = cmd.output()?;
@@ -122,21 +149,20 @@ pub fn create(ctx: &Ctx, args: VmCreateArgs) -> Result<()> {
         bail!("vm create failed: {}", stderr_text(&out));
     }
     let expires = chrono::Local::now() + chrono::Duration::seconds(i64::try_from(ttl)?);
-    let vm = &ctx.config.vm;
     let resource = Resource {
         name: args.name.clone(),
         kind: Kind::Vm,
         instance: Some(format!("{PREFIX}{}", args.name)),
         project: Some(project.to_string()),
         zone: Some(zone.to_string()),
-        iap: vm.iap,
+        iap: ctx.config.vm.iap,
         ephemeral: true,
         expires_at: Some(expires.to_rfc3339()),
-        gpu: args.gpu.clone(),
+        gpu: pool.gpu.clone(),
         description: Some(format!(
-            "{} {}",
-            args.machine_type.as_deref().unwrap_or(&vm.machine_type),
-            if vm.spot && !args.no_spot { "spot" } else { "standard" }
+            "{} {} (pool {pool_name})",
+            pool.machine_type,
+            if pool.spot { "spot" } else { "standard" }
         )),
         ..Default::default()
     };
@@ -148,39 +174,36 @@ pub fn create(ctx: &Ctx, args: VmCreateArgs) -> Result<()> {
 
 pub fn ls(ctx: &Ctx, args: JsonArgs) -> Result<()> {
     let project = require(&ctx.config.vm.project, "project", ctx)?;
-    let out = Cmd::new("gcloud")
-        .args(["compute", "instances", "list", "--project", project])
-        .args(["--filter=labels.created-by=res", "--format=json"])
-        .output()?;
-    if !out.status.success() {
-        bail!("vm list failed: {}", stderr_text(&out));
-    }
-    let instances: Vec<Value> = serde_json::from_slice(&out.stdout)?;
+    let instances = created_instances(project)?;
     if args.json {
         return print_json(&instances);
     }
     if instances.is_empty() {
         eprintln!("no res-created VMs in {project}");
-        return Ok(());
+    } else {
+        let mut table = Table::new();
+        table.load_style(presets::NOTHING);
+        table.set_header(["NAME", "INSTANCE", "POOL", "STATE", "TYPE", "TTL", "OWNER", "REGISTERED"]);
+        for vm in &instances {
+            let instance = vm["name"].as_str().unwrap_or_default();
+            let last = |url: &Value| url.as_str().and_then(|u| u.rsplit('/').next()).unwrap_or_default().to_string();
+            let registered = ctx.resources.iter().any(|r| r.instance.as_deref() == Some(instance));
+            table.add_row([
+                vm["labels"]["res-name"].as_str().unwrap_or_default().to_string(),
+                instance.to_string(),
+                vm["labels"]["res-pool"].as_str().unwrap_or_default().to_string(),
+                vm["status"].as_str().unwrap_or_default().to_string(),
+                last(&vm["machineType"]),
+                vm["labels"]["ttl"].as_str().unwrap_or_default().to_string(),
+                vm["labels"]["owner"].as_str().unwrap_or_default().to_string(),
+                if registered { "yes" } else { "no (created elsewhere)" }.to_string(),
+            ]);
+        }
+        println!("{table}");
     }
-    let mut table = Table::new();
-    table.load_style(presets::NOTHING);
-    table.set_header(["NAME", "INSTANCE", "STATE", "TYPE", "TTL", "OWNER", "REGISTERED"]);
-    for vm in &instances {
-        let instance = vm["name"].as_str().unwrap_or_default();
-        let last = |url: &Value| url.as_str().and_then(|u| u.rsplit('/').next()).unwrap_or_default().to_string();
-        let registered = ctx.resources.iter().any(|r| r.instance.as_deref() == Some(instance));
-        table.add_row([
-            vm["labels"]["res-name"].as_str().unwrap_or_default().to_string(),
-            instance.to_string(),
-            vm["status"].as_str().unwrap_or_default().to_string(),
-            last(&vm["machineType"]),
-            vm["labels"]["ttl"].as_str().unwrap_or_default().to_string(),
-            vm["labels"]["owner"].as_str().unwrap_or_default().to_string(),
-            if registered { "yes" } else { "no (created elsewhere)" }.to_string(),
-        ]);
+    for (name, pool) in &ctx.config.pool {
+        eprintln!("pool {name}: {}/{} in use", in_pool(&instances, name), pool.max);
     }
-    println!("{table}");
     Ok(())
 }
 

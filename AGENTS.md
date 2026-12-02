@@ -35,7 +35,7 @@ One `<name>.toml` per resource in `~/.res/resources/`; the name must match the f
 - vm: `instance`, `project`, `zone` (required), `iap`, `ephemeral`, `expires_at`
 - any: `description`, `cpus`, `memory_gb`, `disk_gb`, `gpu`
 
-`~/.res/config.toml` holds VM defaults and limits (`[vm]`: project, zone, machine_type, image, `max_ttl`, `spot`, `owner`, `service_account`, `network`, `iap`, `allow_gpu`).
+`~/.res/config.toml` holds `[vm]` (shared by every VM: project, zone, image, `owner`, `service_account`, `network`, `iap`) and `[pool.<name>]` tables. A pool is a kind of VM and how many may exist at once: `max` and `machine_type` (required), `disk_gb`, `spot`, `max_ttl`, `gpu` (`TYPE:COUNT`).
 
 ## Transfer rules (`transfer.rs`)
 - An endpoint is `NAME:path`, `gs://...`, or a local path. A host that is this machine is a local path
@@ -47,9 +47,11 @@ One `<name>.toml` per resource in `~/.res/resources/`; the name must match the f
 - `--dry-run` prints the exact tool commands and runs nothing
 
 ## VM guardrails (`commands/vm.rs`)
-- `--ttl` is required, at most `vm.max_ttl`. The VM gets `--max-run-duration` and `--instance-termination-action=DELETE`, so it deletes itself
-- Every VM is labelled `created-by=res`, `res-name`, `ttl`, `owner`. `vm rm` deletes only VMs carrying `created-by=res`; a VM registered by hand is never deleted by res
-- Spot by default. GPUs are refused until `vm.allow_gpu = true`
+- `--pool` picks a pool (optional when exactly one is defined). A pool fixes the shape; `vm create` has no flags for machine type, disk, gpu or spot
+- `--ttl` is required, at most the pool's `max_ttl`. The VM gets `--max-run-duration` and `--instance-termination-action=DELETE`, so it deletes itself
+- Capacity: `vm create` counts live `created-by=res,res-pool=<pool>` instances in the project and refuses at `max`. Deleted and preempted VMs stop counting. Concurrent creates can race past `max` by one; accepted. `--dry-run` makes no gcloud call, so it does not check capacity
+- Every VM is labelled `created-by=res`, `res-name`, `res-pool`, `ttl`, `owner`. `vm rm` deletes only VMs carrying `created-by=res`; a VM registered by hand is never deleted by res
+- A pool with `gpu` set is the user's permission for GPUs; there is no other switch. Removing a pool from config leaves its VMs alone but allows no new ones
 - The instance is `res-<name>`; the name is lowercase letters, digits and `-`
 - The registry entry is written after the create succeeds. `vm prune` removes entries whose VM deleted itself
 

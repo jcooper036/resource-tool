@@ -29,11 +29,11 @@ A file the user will want later (a result, an export, a plot, a dataset) belongs
 
 ### Offload heavy work, then clean up
 
-If a task needs more CPU, memory, GPU or disk than this machine has (`res show <name>` lists what each registered machine can do), a VM may be the right place. Unless the user's standing instructions say you may create VMs yourself, propose it first: the machine type, the `--ttl`, and why. Then:
+If a task needs more CPU, memory, GPU or disk than this machine has (`res show <name>` lists what each registered machine can do), a VM may be the right place. VM shapes come from the pools in the user's `~/.res/config.toml`; you pick a pool, you cannot change its machine type, disk or GPU. Unless the user's standing instructions say you may create VMs yourself, propose it first: the pool, the `--ttl`, and why. Then:
 
 ```bash
-res vm create <name> --ttl 2h --machine-type <type> --dry-run   # show the command
-res vm create <name> --ttl 2h --machine-type <type>
+res vm create <name> --pool <pool> --ttl 2h --dry-run   # show the command
+res vm create <name> --pool <pool> --ttl 2h
 res ensure <name>                                               # waits until ssh works
 res cp ./job <name>:work/ -r
 res run <name> -- <command>
@@ -42,7 +42,7 @@ res put results.csv                                             # keep the resul
 res vm rm <name>                                                # delete it when the job is done
 ```
 
-Every VM deletes itself at its ttl anyway, but delete it as soon as you are done. Pick the shortest ttl that fits. `res vm ls` shows every VM res created, including ones another machine made. Never create a GPU VM without the user's explicit yes. `res` refuses `--gpu` until the user enables it.
+Every VM deletes itself at its ttl anyway, but delete it as soon as you are done. Pick the shortest ttl that fits. `res vm ls` shows every VM res created, including ones another machine made, and how full each pool is. If a pool is full, do not work around it: wait, free a slot you own with `res vm rm`, or ask the user. GPU VMs exist only in pools the user gave a `gpu`; never create one without the user's explicit yes.
 
 ### Registering and removing resources needs the user
 

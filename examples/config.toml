@@ -1,18 +1,11 @@
 # ~/.res/config.toml
-# Where VMs live and what they may cost. Every key is optional except project and zone for `res vm`.
+# Where VMs live and what may be created. `project` and `zone` are required for `res vm`.
 [vm]
 project = "example-project"
 zone = "us-central1-a"
 
-machine_type = "e2-standard-4"
 image_family = "debian-12"
 image_project = "debian-cloud"
-disk_gb = 50
-
-# `res vm create --ttl` above this is refused. Every VM deletes itself at its ttl.
-max_ttl = "12h"
-# Spot VMs are cheaper and can be preempted. `--no-spot` opts out per VM.
-spot = true
 
 # Value of the `owner` label on every VM, so a bill can be traced.
 owner = "me"
@@ -23,5 +16,27 @@ owner = "me"
 # Give VMs no public address and reach them through Identity-Aware Proxy.
 # iap = true
 
-# GPUs cost real money. `res vm create --gpu` is refused until this is true.
-allow_gpu = false
+# Pools say what may exist: "you may run `max` VMs of this shape at a time". `res vm create --pool
+# <name> --ttl 2h` picks a pool and cannot change its shape. Every VM deletes itself at its ttl.
+# Pool names are lowercase letters, digits and '-'. Only `max` and `machine_type` are required.
+[pool.small]
+max = 3
+machine_type = "e2-standard-4"
+# disk_gb = 50
+# Spot VMs are cheaper and can be preempted (a preempted VM is deleted and frees its slot).
+# spot = true
+# `--ttl` above this is refused.
+# max_ttl = "12h"
+
+[pool.big]
+max = 1
+machine_type = "n2-standard-32"
+disk_gb = 200
+max_ttl = "4h"
+
+# GPUs cost real money. A pool with a `gpu` is the permission for it; leave this out to allow none.
+# [pool.gpu-t4]
+# max = 1
+# machine_type = "n1-standard-8"
+# gpu = "nvidia-tesla-t4:1"
+# max_ttl = "2h"
