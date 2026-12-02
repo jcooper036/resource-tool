@@ -53,6 +53,14 @@ pub fn remote_script(side: &Side, script: &str) -> Option<Cmd> {
     }
 }
 
+/// Quotes a path for the remote shell but keeps a leading `~/` live, so it still expands to the remote home.
+fn remote_quote(path: &str) -> String {
+    match path.strip_prefix("~/") {
+        Some(rest) => format!("~/{}", sh_quote(rest)),
+        None => sh_quote(path),
+    }
+}
+
 fn basename(path: &str) -> String {
     path.trim_end_matches('/')
         .rsplit('/')
@@ -121,7 +129,7 @@ fn exists(endpoint: &Endpoint) -> Result<bool> {
     match &endpoint.side {
         Side::Local => Ok(Path::new(&endpoint.path).exists()),
         Side::Ssh(_) | Side::Vm(_) => {
-            let script = format!("test -e {}", sh_quote(&endpoint.path));
+            let script = format!("test -e {}", remote_quote(&endpoint.path));
             let out = remote_script(&endpoint.side, &script)
                 .context("no remote side")?
                 .output()?;
@@ -162,7 +170,7 @@ fn digest(endpoint: &Endpoint) -> Result<Option<String>> {
         Side::Local if Path::new(&endpoint.path).is_file() => Ok(Some(sha256_file(&endpoint.path)?)),
         Side::Local | Side::Gs => Ok(None),
         Side::Ssh(_) | Side::Vm(_) => {
-            let path = sh_quote(&endpoint.path);
+            let path = remote_quote(&endpoint.path);
             let script = format!("sha256sum -- {path} 2>/dev/null || shasum -a 256 -- {path}");
             let out = remote_script(&endpoint.side, &script)
                 .context("no remote side")?
@@ -213,6 +221,14 @@ pub fn copy(src: &Endpoint, dst: &Endpoint, opts: &Opts) -> Result<Endpoint> {
     if matches!(src.side, Side::Local) && matches!(dst.side, Side::Local) {
         bail!("both ends are on this machine; use cp");
     }
+    // `host:` alone means the login directory.
+    let dst_home;
+    let dst = if matches!(dst.side, Side::Ssh(_) | Side::Vm(_)) && dst.path.is_empty() {
+        dst_home = dst.with_path("./".to_string());
+        &dst_home
+    } else {
+        dst
+    };
     let base = basename(&src.path);
     if base.is_empty() {
         bail!("cannot copy '{}': no file name", src.path);
@@ -237,6 +253,18 @@ pub fn copy(src: &Endpoint, dst: &Endpoint, opts: &Opts) -> Result<Endpoint> {
         }
         if !opts.force && exists(&final_dst)? {
             bail!("{} already exists; pass --force to overwrite", final_dst.display());
+        }
+    }
+
+    // Copying into a folder that does not exist yet creates it, as `mkdir -p` would.
+    if into_dir && let Some(mkdir) = remote_script(&dst.side, &format!("mkdir -p {}", remote_quote(&dst.path))) {
+        if opts.dry_run {
+            println!("{}", mkdir.display());
+        } else {
+            let out = mkdir.output()?;
+            if !out.status.success() {
+                bail!("could not create {}: {}", dst.display(), stderr_text(&out));
+            }
         }
     }
 

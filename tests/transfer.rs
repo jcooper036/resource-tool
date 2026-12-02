@@ -168,3 +168,32 @@ fn run_on_this_machine_runs_locally_without_ssh() {
     assert_eq!(env.res_ok(&["run", "box", "--", "echo", "hello there"]), "hello there\n");
     assert!(env.calls().is_empty());
 }
+
+#[test]
+fn copying_into_a_new_remote_folder_creates_it_first() {
+    let (env, _peer, _) = fleet();
+    let file = file_in(&env, "f.txt");
+    let out = env.res(&["cp", &file, "peer:fresh/sub/"]);
+    assert!(out.status.success(), "{}", stderr(&out));
+    let calls = env.calls();
+    let mkdir = calls.iter().position(|c| c.starts_with("ssh ") && c.ends_with("-- mkdir -p fresh/sub/")).expect("mkdir ran");
+    let scp = calls.iter().position(|c| c.starts_with("scp ")).expect("scp ran");
+    assert!(mkdir < scp, "the folder must exist before the copy: {calls:?}");
+
+    // A directory copy into a missing parent behaves the same, and `peer:` alone is the login directory.
+    let out = env.res(&["cp", "-r", env.home.path().to_str().unwrap(), "peer:"]);
+    assert!(out.status.success(), "{}", stderr(&out));
+    assert!(env.calls().iter().any(|c| c.ends_with("-- mkdir -p ./")), "{:?}", env.calls());
+}
+
+#[test]
+fn a_remote_home_path_with_spaces_still_expands_its_tilde() {
+    let (env, _peer, _) = fleet();
+    let file = file_in(&env, "f.txt");
+    env.res_ok(&["cp", &file, "peer:~/my folder/f.txt"]);
+    let calls = env.calls();
+    // Quoting the whole path would stop the remote shell expanding `~`, so the existence and hash
+    // checks would look at a file literally named "~" and report nothing there.
+    assert!(calls.iter().any(|c| c.ends_with("-- test -e ~/'my folder/f.txt'")), "{calls:?}");
+    assert!(calls.iter().any(|c| c.contains("sha256sum -- ~/'my folder/f.txt'")), "{calls:?}");
+}
