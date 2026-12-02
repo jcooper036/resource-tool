@@ -52,6 +52,7 @@ One `<name>.toml` per resource in `~/.res/resources/`; the name must match the f
 - Capacity: `vm create` counts live `created-by=res,res-pool=<pool>` instances in the project and refuses at `max`. Deleted and preempted VMs stop counting. Concurrent creates can race past `max` by one; accepted. `--dry-run` makes no gcloud call, so it does not check capacity
 - Every VM is labelled `created-by=res`, `res-name`, `res-pool`, `ttl`, `owner`. `vm rm` deletes only VMs carrying `created-by=res`; a VM registered by hand is never deleted by res
 - A pool with `gpu` set is the user's permission for GPUs; there is no other switch. Removing a pool from config leaves its VMs alone but allows no new ones
+- VMs are created with `block-project-ssh-keys=TRUE`, so `gcloud compute ssh` installs the caller's key in the instance's own metadata and never edits the project-wide `ssh-keys` entry (which other people's keys share, and which the `--ssh-key-expire-after` alternative rewrote on every call). The key leaves with the VM
 - The instance is `res-<name>`; the name is lowercase letters, digits and `-`
 - The registry entry is written after the create succeeds. `vm prune` removes entries whose VM deleted itself
 

@@ -91,6 +91,9 @@ fn create_cmd(
         // The VM deletes itself even if nobody remembers it.
         format!("--max-run-duration={ttl}s"),
         "--instance-termination-action=DELETE".to_string(),
+        // Keep the shared project-wide ssh keys off this VM. gcloud then puts the caller's key in
+        // this instance's own metadata, which disappears with the VM, instead of in the project's.
+        "--metadata=block-project-ssh-keys=TRUE".to_string(),
         "--format=json".to_string(),
     ]);
     if pool.spot {

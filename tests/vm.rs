@@ -51,6 +51,7 @@ fn create_always_labels_expires_and_self_deletes() {
         "owner=some-owner",
         "--max-run-duration=7200s",
         "--instance-termination-action=DELETE",
+        "--metadata=block-project-ssh-keys=TRUE",
         "--provisioning-model=SPOT",
     ] {
         assert!(cmd.contains(expected), "missing {expected} in {cmd}");
