@@ -1,0 +1,27 @@
+# ~/.res/config.toml
+# Where VMs live and what they may cost. Every key is optional except project and zone for `res vm`.
+[vm]
+project = "example-project"
+zone = "us-central1-a"
+
+machine_type = "e2-standard-4"
+image_family = "debian-12"
+image_project = "debian-cloud"
+disk_gb = 50
+
+# `res vm create --ttl` above this is refused. Every VM deletes itself at its ttl.
+max_ttl = "12h"
+# Spot VMs are cheaper and can be preempted. `--no-spot` opts out per VM.
+spot = true
+
+# Value of the `owner` label on every VM, so a bill can be traced.
+owner = "me"
+# Run VMs as a service account that can touch only what the job needs.
+# service_account = "worker@example-project.iam.gserviceaccount.com"
+# network = "default"
+# subnet = "default"
+# Give VMs no public address and reach them through Identity-Aware Proxy.
+# iap = true
+
+# GPUs cost real money. `res vm create --gpu` is refused until this is true.
+allow_gpu = false

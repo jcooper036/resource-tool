@@ -1,0 +1,10 @@
+# ~/.res/resources/my-desktop.toml
+name = "my-desktop"
+kind = "host"
+description = "Always-on machine"
+hostnames = ["Example-Desktop"]
+address = "my-desktop"
+user = "me"
+cpus = 8
+memory_gb = 64
+disk_gb = 2000

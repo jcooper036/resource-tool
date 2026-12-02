@@ -1,0 +1,12 @@
+# ~/.res/resources/my-laptop.toml
+name = "my-laptop"
+kind = "host"
+description = "Daily driver"
+# Names this machine reports for itself (`scutil --get LocalHostName`, `hostname`).
+# `res whoami` matches the local machine against these, so one registry works on every machine.
+hostnames = ["Example-Laptop", "Example-Laptop-2"]
+# What ssh connects to: a tailnet name, a DNS name or an IP.
+address = "my-laptop"
+user = "me"
+cpus = 10
+memory_gb = 32

@@ -1,0 +1,26 @@
+[package]
+name = "resource_tool"
+version = "0.1.0"
+edition = "2024"
+description = "Identify machines, buckets and VMs, and move files and commands between them"
+license = "MIT"
+
+[lib]
+name = "resource_tool"
+path = "src/lib.rs"
+
+[[bin]]
+name = "res"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+chrono = "0.4"
+clap = { version = "4", features = ["derive", "env"] }
+comfy-table = "8"
+dirs = "7"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+tempfile = "3"
+toml = "0.9"

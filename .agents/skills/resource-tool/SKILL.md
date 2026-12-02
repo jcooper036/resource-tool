@@ -1,0 +1,92 @@
+---
+name: resource-tool
+description: Use `res` whenever work involves more than one machine or a shared store - moving a file or folder to or from another computer, a shared bucket or a cloud VM, running a command on another machine, finding out which machine you are on or which machines and buckets exist, or offloading a CPU, memory, GPU or disk heavy job to a VM. Also use it when the user says "send this to the other machine", "put this in the shared bucket", or "run this somewhere bigger".
+---
+
+# Resource tool
+
+`res` knows the user's resources: machines (hosts), buckets and VMs. Run `res --help` for the commands and `res <command> --help` for their flags. The help is the source of truth. Do not rely on a remembered command list.
+
+## Rules
+
+### Ask res, do not guess
+
+Run `res whoami` to learn which machine you are on, and `res status` to see what exists and what is reachable right now. Names, addresses and buckets come from the registry. Never hardcode one from a note, a README or an old session.
+
+### Use res instead of the raw tools
+
+For copying between resources use `res cp` and `res put`, not `scp`, `rsync`, `gcloud storage cp` or `rex cp`. For running something elsewhere use `res run`, not `ssh`, `rex -S` or `gcloud compute ssh`. For VMs use `res vm`, not `gcloud compute instances create`. `res` picks the transport, refuses to overwrite, checks hashes and applies the cost guardrails. The raw tools skip all of that.
+
+### Data files go to the shared bucket
+
+A file the user will want later (a result, an export, a plot, a dataset) belongs in the bucket, not only on this machine. Upload with `res put <file>` and tell the user the `gs://` URL it prints. It lands under `<project>/<date>/`. Do not upload secrets, credentials, `.env` files, keys or anything the user has not asked you to share.
+
+### A sleeping host is not an error to retry
+
+`res check <name>` and `res ensure <name>` say whether a host answers. If it does not, stop. Do not loop. Use `res put` so the file waits in the bucket, and tell the user which host to fetch it on.
+
+### Offload heavy work, then clean up
+
+If a task needs more CPU, memory, GPU or disk than this machine has (`res show <name>` lists what each registered machine can do), a VM may be the right place. Unless the user's standing instructions say you may create VMs yourself, propose it first: the machine type, the `--ttl`, and why. Then:
+
+```bash
+res vm create <name> --ttl 2h --machine-type <type> --dry-run   # show the command
+res vm create <name> --ttl 2h --machine-type <type>
+res ensure <name>                                               # waits until ssh works
+res cp ./job <name>:work/ -r
+res run <name> -- <command>
+res cp <name>:work/results.csv ./
+res put results.csv                                             # keep the result in the bucket
+res vm rm <name>                                                # delete it when the job is done
+```
+
+Every VM deletes itself at its ttl anyway, but delete it as soon as you are done. Pick the shortest ttl that fits. `res vm ls` shows every VM res created, including ones another machine made. Never create a GPU VM without the user's explicit yes. `res` refuses `--gpu` until the user enables it.
+
+### Registering and removing resources needs the user
+
+`res add` and `res remove` change the registry. Suggest them, do not run them unless the user agrees. They never touch the resource itself.
+
+### Read before guessing
+
+When something fails, run `res show <name>` first. It prints the spec, a live probe and how the resource is reached. A failed transfer leaves the destination as it was, and `--dry-run` on `cp`, `put`, `run` and `vm` prints the exact commands without running them.
+
+### Do not touch the state directory
+
+Never edit `~/.res` by hand to work around an error, and never delete a VM with raw `gcloud`. Use `res remove`, `res vm rm` and `res vm prune`.
+
+## Reading output
+
+Stdout is data and diagnostics go to stderr. `res cp` and `res put` print where the data landed. `res ensure` prints the address. `res run` passes the remote command's own exit code through. Commands that report state take `--json`.
+
+## Addressing
+
+`NAME:path` is a path on a registered resource, `gs://...` is a bucket URL, anything else is a local path. A path on a host or VM that is not absolute is relative to the login home. A bucket name is a prefix: `shared:reports/a.csv` is `gs://<that bucket>/reports/a.csv`. A trailing `/` on the destination means "into that folder". A local path containing a colon must start with `./`.
+
+## Example workflows
+
+### Send a file to the other machine
+
+```bash
+res whoami
+res status
+res cp ./report.pdf <other-machine>:Downloads/
+```
+
+### Share a result so every machine can reach it
+
+```bash
+URL=$(res put results.csv)
+echo "uploaded to $URL"
+```
+
+### Fetch from the bucket
+
+```bash
+res cp shared:project/2026-01-31/results.csv ./
+```
+
+### Run a command on another machine
+
+```bash
+res run <other-machine> -- uname -a
+```

@@ -1,0 +1,8 @@
+# ~/.res/resources/shared.toml
+name = "shared"
+kind = "bucket"
+# A bucket, with no path. `shared:reports/q3.csv` means gs://example-shared-bucket/reports/q3.csv.
+uri = "gs://example-shared-bucket"
+description = "Common file store for every machine"
+# `res put` uploads here when no bucket is named.
+default = true
