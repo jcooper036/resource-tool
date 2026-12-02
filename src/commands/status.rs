@@ -4,7 +4,7 @@ use serde::Serialize;
 
 use crate::cli::{JsonArgs, NameArg, ShowArgs};
 use crate::commands::{Ctx, Silent, print_json};
-use crate::probe::{Probe, probe, vm_describe};
+use crate::probe::{Disk, Probe, disk_usage, probe, vm_describe};
 use crate::spec::{Kind, Resource};
 
 #[derive(Serialize)]
@@ -68,6 +68,8 @@ struct Shown<'a> {
     this_machine: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     address: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    disk: Option<Disk>,
     #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     labels: std::collections::BTreeMap<String, String>,
 }
@@ -93,6 +95,7 @@ pub fn show(ctx: &Ctx, args: ShowArgs) -> Result<()> {
         },
         _ => (None, Default::default()),
     };
+    let disk = if probe.usable() { disk_usage(ctx, resource) } else { None };
     let shown = Shown {
         resource,
         state: probe.state,
@@ -100,6 +103,7 @@ pub fn show(ctx: &Ctx, args: ShowArgs) -> Result<()> {
         reach,
         this_machine,
         address,
+        disk,
         labels,
     };
     if args.json {
@@ -112,6 +116,9 @@ pub fn show(ctx: &Ctx, args: ShowArgs) -> Result<()> {
     println!("reach:   {}", shown.reach);
     if let Some(address) = &shown.address {
         println!("address: {address}");
+    }
+    if let Some(disk) = &shown.disk {
+        println!("disk:    {}", disk.summary());
     }
     let capabilities = resource.capabilities();
     if !capabilities.is_empty() {

@@ -17,6 +17,7 @@ case "$name" in
   ssh)
     case "$*" in
       *"test -e"*) exit "${SHIM_TEST_E:-1}" ;;
+      *"df -Pk"*) printf 'Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/x 1000000 400000 600000 40%% /\n'; exit 0 ;;
       *sha256sum*) echo "${SHIM_SHA:-0000000000000000000000000000000000000000000000000000000000000000}  file"; exit 0 ;;
       *) exit "${SHIM_SSH_EXIT:-0}" ;;
     esac ;;

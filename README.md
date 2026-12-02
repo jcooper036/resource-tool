@@ -92,7 +92,7 @@ Hosts get a TCP check on their ssh port first. A laptop that is asleep produces 
 | `whoami` | name of the registered host this machine is |
 | `registry` | list registered resources (no network) |
 | `status` (`ls`) | probe every resource: `self`, `up`, `down`, `stopped`, `missing`, `error` |
-| `show <name>` | spec, live probe, how it is reached |
+| `show <name>` | spec, live probe, how it is reached, a host's free disk space |
 | `check <name>` | exit 0 only if usable right now |
 | `ensure <name>` | host: wait briefly. VM: start it and wait for ssh. Prints the address |
 | `run <name> -- <cmd>` | run a command there; its exit code passes through |

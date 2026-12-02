@@ -13,6 +13,8 @@ description: Use `res` whenever work involves more than one machine or a shared 
 
 Run `res whoami` to learn which machine you are on, and `res status` to see what exists and what is reachable right now. Names, addresses and buckets come from the registry. Never hardcode one from a note, a README or an old session.
 
+`res show <name>` also reports a host's free disk space and what it can do (cpus, memory, gpu). Check it before copying something large to a machine, and before choosing where a job runs.
+
 ### Use res instead of the raw tools
 
 For copying between resources use `res cp` and `res put`, not `scp`, `rsync`, `gcloud storage cp` or `rex cp`. For running something elsewhere use `res run`, not `ssh`, `rex -S` or `gcloud compute ssh`. For VMs use `res vm`, not `gcloud compute instances create`. `res` picks the transport, refuses to overwrite, checks hashes and applies the cost guardrails. The raw tools skip all of that.
@@ -49,6 +51,16 @@ Every VM deletes itself at its ttl anyway, but delete it as soon as you are done
 ### Read before guessing
 
 When something fails, run `res show <name>` first. It prints the spec, a live probe and how the resource is reached. A failed transfer leaves the destination as it was, and `--dry-run` on `cp`, `put`, `run` and `vm` prints the exact commands without running them.
+
+### When res cannot do what you need, file an issue
+
+If you try to do something with resources and `res` cannot do it (a missing command or flag, a resource kind or transport it does not support, a wrong or confusing result, a guardrail that blocks legitimate work), open an issue instead of silently working around it:
+
+```bash
+gh issue create --repo jcooper036/resource-tool --title "<what you could not do>" --body "<what you tried, the command, the output, what you expected>"
+```
+
+The repository is public. Describe the problem generically: no real machine names, addresses, bucket names, project ids, file contents or paths from the user's setup. Say that you filed it. Finishing the user's task with the raw tool afterwards is fine when they need the result now; tell them you did.
 
 ### Do not touch the state directory
 

@@ -90,3 +90,30 @@ fn registry_json_lists_what_was_added() {
     let names: Vec<&str> = rows.as_array().unwrap().iter().map(|r| r["name"].as_str().unwrap()).collect();
     assert_eq!(names, ["box", "peer", "shared"]);
 }
+
+#[test]
+fn show_reports_free_disk_where_the_host_is() {
+    let env = Env::new();
+    let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    env.add_hosts(listener.local_addr().unwrap().port());
+
+    // A peer answers through ssh; the shim reports 1,000,000 KiB total and 600,000 KiB free.
+    let peer: serde_json::Value = serde_json::from_str(&env.res_ok(&["show", "peer", "--json"])).unwrap();
+    assert_eq!(peer["disk"]["total_bytes"], 1_000_000u64 * 1024);
+    assert_eq!(peer["disk"]["free_bytes"], 600_000u64 * 1024);
+    assert!(env.res_ok(&["show", "peer"]).contains("disk:    "));
+
+    // This machine is measured with a local df, not ssh.
+    let calls_before = env.calls().len();
+    let me: serde_json::Value = serde_json::from_str(&env.res_ok(&["show", "box", "--json"])).unwrap();
+    assert!(me["disk"]["total_bytes"].as_u64().unwrap() > 0);
+    assert_eq!(env.calls().len(), calls_before, "no ssh for the local machine");
+}
+
+#[test]
+fn show_omits_disk_for_a_host_that_does_not_answer() {
+    let env = Env::new();
+    env.res_ok(&["add", "gone", "--kind", "host", "--address", "127.0.0.1", "--port", &free_port().to_string()]);
+    let gone: serde_json::Value = serde_json::from_str(&env.res_ok(&["show", "gone", "--json"])).unwrap();
+    assert!(gone.get("disk").is_none());
+}

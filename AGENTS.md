@@ -18,7 +18,7 @@ This repository is public and open source. It holds code and generic documentati
 - `whoami [--json]` name of the registered host this machine is. Non-zero if none matches
 - `registry [--json]` registered resources, no network
 - `status [--json]` (alias `ls`) probe every resource in parallel: `self`, `up`, `down`, `stopped`, `missing`, `error`
-- `show <name> [--json]` spec, live probe, how it is reached, VM labels and address
+- `show <name> [--json]` spec, live probe, how it is reached, VM labels and address, and for a reachable host the free space on its home volume (`df -Pk $HOME`, run locally for this machine and over ssh for a peer)
 - `check <name>` exit 0 only if usable now (`self` or `up`)
 - `ensure <name> [--timeout]` host: wait briefly and print the ssh target. VM: start if stopped, wait until ssh works, print the address. Bucket: verify access and print the uri
 - `run <name> [--dry-run] -- <command...>` run where the resource is; the remote exit code passes through

@@ -77,6 +77,54 @@ pub fn find_self(resources: &[Resource]) -> Option<String> {
         .map(|r| r.name.clone())
 }
 
+/// Space on the volume holding a host's home directory.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct Disk {
+    pub total_bytes: u64,
+    pub free_bytes: u64,
+}
+
+impl Disk {
+    pub fn summary(&self) -> String {
+        let gb = |bytes: u64| bytes as f64 / 1e9;
+        let used = 100 - (self.free_bytes * 100).checked_div(self.total_bytes).unwrap_or(0);
+        format!(
+            "{:.0} GB free of {:.0} GB ({used}% used)",
+            gb(self.free_bytes),
+            gb(self.total_bytes)
+        )
+    }
+}
+
+/// Parses POSIX `df -Pk` output (1024-byte blocks) for one filesystem.
+pub fn parse_df(output: &str) -> Option<Disk> {
+    let fields: Vec<&str> = output.lines().nth(1)?.split_whitespace().collect();
+    let total: u64 = fields.get(1)?.parse().ok()?;
+    let free: u64 = fields.get(3)?.parse().ok()?;
+    (total > 0).then_some(Disk {
+        total_bytes: total * 1024,
+        free_bytes: free * 1024,
+    })
+}
+
+/// Free space on a host, measured where the host is. `None` for buckets and VMs, and for a host that does not answer.
+pub fn disk_usage(ctx: &Ctx, resource: &Resource) -> Option<Disk> {
+    if resource.kind != Kind::Host {
+        return None;
+    }
+    let script = "df -Pk \"$HOME\"";
+    let cmd = if ctx.self_name.as_deref() == Some(resource.name.as_str()) {
+        Cmd::new("sh").args(["-c", script])
+    } else {
+        crate::transfer::ssh_cmd(resource, script)
+    };
+    let out = cmd.output_timeout(Duration::from_secs(12)).ok()?;
+    out.status
+        .success()
+        .then(|| parse_df(&String::from_utf8_lossy(&out.stdout)))
+        .flatten()
+}
+
 pub fn tcp_check(address: &str, port: u16, timeout: Duration) -> std::result::Result<(), String> {
     let addrs = (address, port)
         .to_socket_addrs()
